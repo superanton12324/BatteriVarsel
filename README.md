@@ -10,7 +10,11 @@ En lille app til menulinjen på Mac. Hver gang batteriet er faldet 5 %, viser de
 2. Åbn appen. macOS blokerer den første gang, fordi den ikke er godkendt af Apple.
 3. Gå til Systemindstillinger > Anonymitet & sikkerhed, og klik "Åbn alligevel".
 
-Vælg "Send testnotifikation" i menuen for at se popup'en med det samme.
+## Menuen
+
+- **Send testnotifikation:** vis en tilfældig animation, eller vælg en bestemt.
+- **Indstillinger:** gør popup'en og figuren mindre eller større (50-150 %).
+- **Søg efter opdateringer:** hent og installer den nyeste version herfra. Kræver version 1.2 eller nyere.
 
 ## Byg selv
 

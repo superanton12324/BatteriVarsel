@@ -34,14 +34,19 @@ final class BatteryPopupView: NSView {
     var dropAlpha: CGFloat = 0 { didSet { if dropAlpha != oldValue { needsDisplay = true } } }
     var showsPiece = true { didSet { needsDisplay = true } }
 
-    init(layout: BatteryLayout) {
+    init(layout: BatteryLayout, scale: CGFloat = 1) {
         layoutInfo = layout
-        super.init(frame: NSRect(origin: .zero, size: BatteryLayout.size))
+        super.init(frame: NSRect(x: 0, y: 0, width: BatteryLayout.size.width * scale,
+                                 height: BatteryLayout.size.height * scale))
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func draw(_ dirtyRect: NSRect) {
+        // Everything is drawn at normal size and scaled to the size of the view.
+        let zoom = bounds.width / BatteryLayout.size.width
+        NSGraphicsContext.current?.cgContext.scaleBy(x: zoom, y: zoom)
+
         let info = layoutInfo
         let body = BatteryLayout.body
         let inner = BatteryLayout.inner
@@ -79,7 +84,7 @@ final class BatteryPopupView: NSView {
     private func drawText(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor, y: CGFloat) {
         let string = NSAttributedString(string: text, attributes: [
             .font: BatteryAnimation.roundedFont(size: size, weight: weight), .foregroundColor: color])
-        string.draw(at: NSPoint(x: bounds.midX - string.size().width / 2, y: y))
+        string.draw(at: NSPoint(x: BatteryLayout.size.width / 2 - string.size().width / 2, y: y))
     }
 }
 
@@ -87,6 +92,20 @@ final class BatteryPopupView: NSView {
 
 enum Entrance: String, CaseIterable {
     case walk, cape, wire, ufo, fishing, skateboard, ninja, jetpack
+
+    /// Name in the test menu.
+    var title: String {
+        switch self {
+        case .walk: return "Gåtur"
+        case .cape: return "Superhelt"
+        case .wire: return "Wire-sving"
+        case .ufo: return "Ufo"
+        case .fishing: return "Fiskestang"
+        case .skateboard: return "Skateboard"
+        case .ninja: return "Ninja"
+        case .jetpack: return "Faldskærm og jetpack"
+        }
+    }
 
     /// Seconds from the start: when the piece comes out, when the drop is shown, and the end.
     struct Timing {
@@ -427,16 +446,14 @@ final class PopupController {
         close()
         guard let screen = NSScreen.main else { return }
 
-        let size = BatteryLayout.size
-        let area = screen.visibleFrame
-        let rect = NSRect(x: area.maxX - size.width - 16, y: area.maxY - size.height - 16,
-                          width: size.width, height: size.height)
+        let scale = CGFloat(Settings.scale)
+        let rect = Self.popupFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let info = BatteryLayout(from: from, to: to, drop: drop)
 
-        let battery = BatteryPopupView(layout: info)
+        let battery = BatteryPopupView(layout: info, scale: scale)
         let panel = makePanel(frame: rect, level: .floating)
         panel.hasShadow = true
-        panel.contentView = glass(around: battery)
+        panel.contentView = glass(around: battery, cornerRadius: 32 * scale)
         panel.orderFrontRegardless()
         self.panel = panel
 
@@ -449,13 +466,14 @@ final class PopupController {
             return
         }
 
-        let stage = StageView(frame: NSRect(origin: .zero, size: screen.frame.size),
-                              entrance: entrance ?? .next(), info: info,
-                              origin: NSPoint(x: rect.minX - screen.frame.minX, y: rect.minY - screen.frame.minY))
+        let stage = Self.makeStage(screen: screen.frame, popup: rect, scale: scale,
+                                   entrance: entrance ?? .next(), info: info)
         // Above the menu bar, so the figure can come out of the notch. Clicks pass through.
         let stagePanel = makePanel(frame: screen.frame, level: .statusBar)
         stagePanel.ignoresMouseEvents = true
-        stagePanel.contentView = stage
+        let holder = NSView(frame: stage.frame)
+        holder.addSubview(stage)
+        stagePanel.contentView = holder
         stagePanel.orderFrontRegardless()
         self.stagePanel = stagePanel
 
@@ -473,6 +491,21 @@ final class PopupController {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    /// Top right corner, with room for the figure above the popup at large sizes.
+    static func popupFrame(screen: NSRect, visible: NSRect, scale: CGFloat) -> NSRect {
+        let width = BatteryLayout.size.width * scale, height = BatteryLayout.size.height * scale
+        let gap = max(16, 50 * scale - (screen.maxY - visible.maxY))
+        return NSRect(x: visible.maxX - width - 16, y: visible.maxY - height - gap, width: width, height: height)
+    }
+
+    /// The stage covers the screen, and its bounds are scaled so the figure follows the popup's size.
+    static func makeStage(screen: NSRect, popup: NSRect, scale: CGFloat, entrance: Entrance, info: BatteryLayout) -> StageView {
+        let stage = StageView(frame: NSRect(origin: .zero, size: screen.size), entrance: entrance, info: info,
+                              origin: NSPoint(x: (popup.minX - screen.minX) / scale, y: (popup.minY - screen.minY) / scale))
+        stage.setBoundsSize(NSSize(width: screen.width / scale, height: screen.height / scale))
+        return stage
     }
 
     func close() {
@@ -504,13 +537,13 @@ final class PopupController {
     }
 
     /// Liquid Glass on macOS 26 and later; a system material before that.
-    private func glass(around content: NSView) -> NSView {
+    private func glass(around content: NSView, cornerRadius: CGFloat) -> NSView {
         let root = PopupRoot(frame: content.frame)
         root.onClick = { [weak self] in self?.close() }
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: root.bounds)
             glass.style = .regular
-            glass.cornerRadius = 32
+            glass.cornerRadius = cornerRadius
             glass.contentView = content
             root.addSubview(glass)
         } else {
@@ -519,7 +552,7 @@ final class PopupController {
             material.blendingMode = .behindWindow
             material.state = .active
             material.wantsLayer = true
-            material.layer?.cornerRadius = 32
+            material.layer?.cornerRadius = cornerRadius
             material.layer?.masksToBounds = true
             material.addSubview(content)
             root.addSubview(material)

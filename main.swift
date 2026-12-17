@@ -321,6 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var timer: Timer?
     private let monitor = BatteryMonitor()
+    private let update = UpdateMenu()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notifier.shared.setUp()
@@ -328,9 +329,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "battery.100percent", accessibilityDescription: "Batteri-varsel")
         let menu = NSMenu()
-        let test = NSMenuItem(title: "Send testnotifikation", action: #selector(sendTest), keyEquivalent: "")
-        test.target = self
+        menu.autoenablesItems = false
+        let test = NSMenuItem(title: "Send testnotifikation", action: nil, keyEquivalent: "")
+        test.submenu = makeTestMenu()
         menu.addItem(test)
+        menu.addItem(.separator())
+        let settings = NSMenuItem(title: "Indstillinger…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(update.item)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Afslut Batteri-varsel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
@@ -348,9 +355,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func sendTest() {
-        Notifier.shared.sendDrop(from: 40, to: 35, drop: 5)
+    private func makeTestMenu() -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ entrance: Entrance?) {
+            let item = NSMenuItem(title: title, action: #selector(sendTest(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entrance?.rawValue
+            menu.addItem(item)
+        }
+        add("Tilfældig", nil)
+        menu.addItem(.separator())
+        Entrance.allCases.forEach { add($0.title, $0) }
+        return menu
     }
+
+    @objc private func sendTest(_ sender: NSMenuItem) {
+        let entrance = (sender.representedObject as? String).flatMap(Entrance.init(rawValue:))
+        PopupController.shared.show(from: 40, to: 35, drop: 5, entrance: entrance)
+    }
+
+    @objc private func openSettings() { SettingsWindow.shared.show() }
 }
 
 // MARK: - Entry point
@@ -359,6 +383,27 @@ let arguments = CommandLine.arguments
 if arguments.count >= 3 && arguments[1] == "--icon" {
     makeIcon(into: arguments[2])
     exit(0)
+}
+
+// "--update" installs the newest release without asking, then opens it.
+if arguments.contains("--update") {
+    Task {
+        do {
+            let release = try await Updater.latest()
+            guard Updater.isNewer(release.version, than: Updater.currentVersion) else {
+                print("Nyeste version er allerede installeret: \(Updater.currentVersion)")
+                exit(0)
+            }
+            try await Updater.install(release)
+            try Updater.relaunch()
+            print("Opdateret fra \(Updater.currentVersion) til \(release.version)")
+            exit(0)
+        } catch {
+            print("Fejl: \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+    dispatchMain()
 }
 
 let application = NSApplication.shared
