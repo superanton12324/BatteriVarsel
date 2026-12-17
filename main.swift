@@ -100,27 +100,43 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
 // MARK: - Popup (a Liquid Glass panel that shows the battery drop)
 
-/// Draws the battery, the drop and the percentage. It has no background of its
-/// own: the glass behind it comes from the panel. Colors are system colors, so
-/// the popup follows light, dark, and increased-contrast appearances.
+/// Draws the battery, the drop and the percentage, plus a small figure that walks in,
+/// takes the lost 5 % and carries it out of the popup. The figure is a generic stand-in,
+/// not a logo. It has no background of its own: the glass comes from the panel, and the
+/// colors are system colors, so light, dark, and increased-contrast appearances work.
 final class BatteryPopupView: NSView {
     var from = 0
     var to = 0
     var drop = 0
-    /// 0 = just dropped (ghost segment fully shown), 1 = settled.
+    /// 0 to 0.3: the figure walks in. 0.3 to 0.5: it takes the lost charge. 0.5 to 1: it carries it out.
     var progress: Double = 0 { didSet { needsDisplay = true } }
+
+    private let figureColor = NSColor.systemOrange
 
     override func draw(_ dirtyRect: NSRect) {
         let level = max(0, min(100, Double(to))) / 100
-        let ghost = 1 - BatteryAnimation.easeInOut(BatteryAnimation.clamp((progress - 0.15) / 0.6))
+        let lostLevel = Double(max(0, from - to)) / 100
+        let ease = BatteryAnimation.easeInOut
+        let clamp = BatteryAnimation.clamp
+
+        let walkT = ease(clamp(progress / 0.3))
+        let grabT = clamp((progress - 0.3) / 0.2)
+        let carryT = ease(clamp((progress - 0.5) / 0.5))
         let lift = sin(progress * Double.pi) * 6
+
+        let body = NSRect(x: bounds.midX - 110, y: 76, width: 220, height: 72)
+        let inner = body.insetBy(dx: 10, dy: 10)
+        let fillWidth = inner.width * CGFloat(level)
+        let lostWidth = inner.width * CGFloat(lostLevel)
+        let segmentX = inner.minX + fillWidth
+        let grabX = segmentX + lostWidth / 2
+        let bodyTop = body.maxY
 
         // Drop, floating above the battery.
         drawText("\u{2212}\(drop) %", font: BatteryAnimation.roundedFont(size: 30, weight: .semibold),
-                 color: .systemRed, centerX: bounds.midX, y: 170 + CGFloat(lift))
+                 color: .systemRed, centerX: bounds.midX, y: 176 + CGFloat(lift))
 
         // Battery body and terminal.
-        let body = NSRect(x: bounds.midX - 110, y: 84, width: 220, height: 72)
         let outline = NSBezierPath(roundedRect: body.insetBy(dx: 3, dy: 3), xRadius: 18, yRadius: 18)
         outline.lineWidth = 5
         NSColor.secondaryLabelColor.setStroke()
@@ -130,8 +146,6 @@ final class BatteryPopupView: NSView {
                      xRadius: 3, yRadius: 3).fill()
 
         // Charge level, in a system color that matches the level.
-        let inner = body.insetBy(dx: 10, dy: 10)
-        let fillWidth = inner.width * CGFloat(level)
         if fillWidth > 2 {
             let fill = NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY,
                                                         width: fillWidth, height: inner.height),
@@ -140,16 +154,63 @@ final class BatteryPopupView: NSView {
             fill.fill()
         }
 
-        // The lost charge, a red segment that fades into the glass.
-        let lostWidth = inner.width * CGFloat(Double(from - to) / 100)
-        if lostWidth > 0 && ghost > 0.01 {
-            NSColor.systemRed.withAlphaComponent(CGFloat(ghost)).setFill()
-            NSRect(x: inner.minX + fillWidth, y: inner.minY, width: lostWidth, height: inner.height).fill()
+        // The lost charge stays on the battery until the figure takes it.
+        if lostWidth > 0 && grabT < 1 {
+            NSColor.systemRed.withAlphaComponent(CGFloat(1 - grabT)).setFill()
+            NSRect(x: segmentX, y: inner.minY, width: lostWidth, height: inner.height).fill()
+        }
+
+        // The figure: walks in along the top edge, then carries the piece out of the popup.
+        let startX: CGFloat = -30
+        var figX = startX + (grabX - startX) * CGFloat(walkT)
+        var figY = bodyTop
+        if carryT > 0 {
+            figX = grabX + (bounds.maxX + 60 - grabX) * CGFloat(carryT)
+            figY = bodyTop + CGFloat(carryT) * 40 + CGFloat(sin(carryT * Double.pi)) * 40
+        }
+        let walking = progress < 0.3
+        let legSwing = walking ? CGFloat(sin(progress * 200)) * 4 : 0
+        let holding = progress >= 0.4
+        drawFigure(x: figX, y: figY, legSwing: legSwing, armsUp: holding)
+
+        if holding {
+            // The piece rides above the figure's head.
+            NSColor.systemRed.setFill()
+            NSBezierPath(roundedRect: NSRect(x: figX - 6, y: figY + 30, width: max(12, lostWidth), height: 9),
+                         xRadius: 3, yRadius: 3).fill()
         }
 
         // Percentage under the battery.
         drawText("\(to) %", font: BatteryAnimation.roundedFont(size: 40, weight: .bold),
                  color: .labelColor, centerX: bounds.midX, y: 18)
+    }
+
+    private func drawFigure(x: CGFloat, y: CGFloat, legSwing: CGFloat, armsUp: Bool) {
+        figureColor.setFill()
+        NSBezierPath(ovalIn: NSRect(x: x - 9, y: y + 8, width: 18, height: 16)).fill()
+
+        NSColor.black.withAlphaComponent(0.75).setFill()
+        NSBezierPath(ovalIn: NSRect(x: x - 5, y: y + 16, width: 3, height: 4)).fill()
+        NSBezierPath(ovalIn: NSRect(x: x + 2, y: y + 16, width: 3, height: 4)).fill()
+
+        figureColor.setStroke()
+        let legs = NSBezierPath()
+        legs.lineWidth = 3
+        legs.lineCapStyle = .round
+        legs.move(to: NSPoint(x: x - 4, y: y + 9))
+        legs.line(to: NSPoint(x: x - 4 - legSwing, y: y))
+        legs.move(to: NSPoint(x: x + 4, y: y + 9))
+        legs.line(to: NSPoint(x: x + 4 + legSwing, y: y))
+        legs.stroke()
+
+        let arms = NSBezierPath()
+        arms.lineWidth = 3
+        arms.lineCapStyle = .round
+        arms.move(to: NSPoint(x: x - 9, y: y + 14))
+        arms.line(to: armsUp ? NSPoint(x: x - 6, y: y + 30) : NSPoint(x: x - 14, y: y + 10))
+        arms.move(to: NSPoint(x: x + 9, y: y + 14))
+        arms.line(to: armsUp ? NSPoint(x: x + 6, y: y + 30) : NSPoint(x: x + 14, y: y + 10))
+        arms.stroke()
     }
 
     private func batteryColor(level: Double) -> NSColor {
@@ -229,7 +290,8 @@ final class PopupController {
         self.panel = panel
 
         // Step the animation: the battery and the drop run once, then the popup closes.
-        let steps = BatteryAnimation.frameCount
+        // 65 steps of frameDelay, about 2.6 s: long enough for the figure to walk, grab and leave.
+        let steps = 65
         var index = 0
         battery.progress = 0
         timer = Timer.scheduledTimer(withTimeInterval: BatteryAnimation.frameDelay, repeats: true) { [weak self] t in
