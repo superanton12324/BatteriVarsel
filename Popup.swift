@@ -86,13 +86,35 @@ final class BatteryPopupView: NSView {
 // MARK: - Figure
 
 enum Entrance: String, CaseIterable {
-    case walk, cape, wire
+    case walk, cape, wire, ufo, fishing, skateboard, ninja, jetpack
 
-    var arriveTime: Double {
+    /// Seconds from the start: when the piece comes out, when the drop is shown, and the end.
+    struct Timing {
+        var pull: ClosedRange<Double>
+        var drop: Double
+        var end: Double
+    }
+
+    /// The first three share one script: arrive, grab the piece, leave.
+    var arriveTime: Double? {
         switch self {
         case .walk: return 2.4
         case .cape: return 1.4
         case .wire: return 1.5
+        default: return nil
+        }
+    }
+
+    var timing: Timing {
+        switch self {
+        case .walk, .cape, .wire:
+            let arrive = arriveTime ?? 0
+            return Timing(pull: (arrive + 0.25)...(arrive + 0.6), drop: arrive + 1.3, end: arrive + 1.9)
+        case .ufo: return Timing(pull: 1.5...2.6, drop: 3.2, end: 3.7)
+        case .fishing: return Timing(pull: 2.05...2.75, drop: 3.5, end: 4.0)
+        case .skateboard: return Timing(pull: 1.45...1.75, drop: 2.7, end: 3.2)
+        case .ninja: return Timing(pull: 1.4...1.85, drop: 3.2, end: 3.7)
+        case .jetpack: return Timing(pull: 1.8...2.2, drop: 3.1, end: 3.6)
         }
     }
 
@@ -135,7 +157,7 @@ final class StageView: NSView {
         "..XXXXXXXXXXXX..",
     ]
     private let legColumns: [CGFloat] = [3, 5, 10, 12]
-    private let cell = NSSize(width: 3, height: 6)
+    let cell = NSSize(width: 3, height: 6)
     private let color = NSColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 1)
 
     init(frame: NSRect, entrance: Entrance, info: BatteryLayout, origin: NSPoint) {
@@ -147,32 +169,37 @@ final class StageView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    var totalTime: Double { entrance.arriveTime + Self.grabTime + Self.leaveTime }
+    var totalTime: Double { entrance.timing.end }
 
-    /// How far the piece is out of the battery. It starts after a short crouch.
-    var pulled: CGFloat { smooth((time - entrance.arriveTime - 0.25) / 0.35) }
+    /// How far the piece is out of the battery.
+    var pulled: CGFloat { ease(entrance.timing.pull.lowerBound, entrance.timing.pull.upperBound) }
 
-    var dropAlpha: CGFloat { smooth((time - entrance.arriveTime - Self.grabTime - 0.6) / 0.4) }
+    var dropAlpha: CGFloat { ease(entrance.timing.drop, entrance.timing.drop + 0.4) }
 
     /// The figure stands beside the piece, on the side where there is room.
-    private var side: CGFloat { info.to > 80 ? -1 : 1 }
+    var side: CGFloat { info.to > 80 ? -1 : 1 }
 
-    private var stand: NSPoint {
+    var stand: NSPoint {
         NSPoint(x: origin.x + info.piece.midX + side * (info.piece.width / 2 + 24),
                 y: origin.y + BatteryLayout.body.maxY)
     }
 
-    private func smooth(_ x: Double) -> CGFloat {
+    func smooth(_ x: Double) -> CGFloat {
         let t = max(0, min(1, x))
         return CGFloat(t * t * (3 - 2 * t))
     }
 
-    private func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+    func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+
+    /// 0 before `from`, 1 after `to`, with a soft start and stop.
+    func ease(_ from: Double, _ to: Double) -> CGFloat { smooth((time - from) / (to - from)) }
+
+    /// Same as `ease`, but at a steady speed.
+    func linear(_ from: Double, _ to: Double) -> CGFloat { CGFloat(max(0, min(1, (time - from) / (to - from)))) }
 
     // MARK: Movement
 
-    private func pose() -> Pose {
-        let arrive = entrance.arriveTime
+    private func pose(arrive: Double) -> Pose {
         if time < arrive { return arriving(time / arrive) }
         if time < arrive + Self.grabTime {
             // Crouch, then straighten up while pulling.
@@ -214,6 +241,8 @@ final class StageView: NSView {
             pose.cape = mix(62, 30, settle)
         case .wire:
             pose = swing(smooth(t))
+        default:
+            break
         }
         return pose
     }
@@ -235,6 +264,8 @@ final class StageView: NSView {
             pose.cape = mix(30, 62, min(1, c * 2))
         case .wire:
             pose = swing(1 - smooth(t))
+        default:
+            break
         }
         return pose
     }
@@ -263,26 +294,37 @@ final class StageView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let pose = pose()
-        let center = NSPoint(x: pose.feet.x, y: pose.feet.y + cell.height * 2.5)
+        guard let arrive = entrance.arriveTime else {
+            drawScene(ctx)
+            return
+        }
+        let pose = pose(arrive: arrive)
+        if let anchor = pose.anchor { drawWires(from: center(of: pose), to: anchor, rotation: pose.rotation) }
+        drawFigure(ctx, pose)
+        if pulled > 0 { drawPiece(ctx, center: center(of: pose), rotation: pose.rotation) }
+    }
 
-        if let anchor = pose.anchor { drawWires(from: center, to: anchor, rotation: pose.rotation) }
+    func center(of pose: Pose) -> NSPoint {
+        NSPoint(x: pose.feet.x, y: pose.feet.y + cell.height * 2.5)
+    }
 
+    /// Draws the figure. `extras` is drawn on top in the figure's own coordinates, with the feet at zero.
+    func drawFigure(_ ctx: CGContext, _ pose: Pose, scale: CGFloat = 1, extras: () -> Void = {}) {
+        let center = center(of: pose)
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: pose.rotation)
+        ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: 0, y: -cell.height * 2.5)
         ctx.scaleBy(x: 2 - pose.squash, y: pose.squash)
-
         if let length = pose.cape { drawCape(length: length) }
         drawBody(walked: pose.walked)
+        extras()
         ctx.restoreGState()
-
-        if pulled > 0 { drawPiece(ctx, center: center, rotation: pose.rotation) }
     }
 
     /// The piece slides up out of the battery and then follows the figure's hand.
-    private func drawPiece(_ ctx: CGContext, center: NSPoint, rotation: CGFloat) {
+    func drawPiece(_ ctx: CGContext, center: NSPoint, rotation: CGFloat) {
         let size = info.piece.size
         let inBattery = origin.y + info.piece.midY - (stand.y + cell.height * 2.5)
         ctx.saveGState()

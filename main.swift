@@ -341,7 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.monitor.tick()
         }
 
-        // "--test" shows a random entrance; "--test cape" (or walk, wire) shows that one.
+        // "--test" shows a random entrance; "--test cape" shows that one (names in Entrance).
         if let flag = CommandLine.arguments.firstIndex(of: "--test") {
             let name = CommandLine.arguments.dropFirst(flag + 1).first ?? ""
             PopupController.shared.show(from: 40, to: 35, drop: 5, entrance: Entrance(rawValue: name))
