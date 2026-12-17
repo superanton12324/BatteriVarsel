@@ -4,7 +4,7 @@ import AppKit
 
 extension StageView {
     /// Centre of the piece while it is still in the battery.
-    private var home: NSPoint {
+    var home: NSPoint {
         NSPoint(x: origin.x + info.piece.midX, y: origin.y + info.piece.midY)
     }
 
@@ -17,6 +17,11 @@ extension StageView {
         case .skateboard: drawSkateboard(ctx)
         case .ninja: drawNinja(ctx)
         case .jetpack: drawJetpack(ctx)
+        case .magician: drawMagician(ctx)
+        case .balloons: drawBalloons(ctx)
+        case .cannon: drawCannon(ctx)
+        case .miner: drawMiner(ctx)
+        case .surfer: drawSurfer(ctx)
         case .walk, .cape, .wire: break
         }
     }
@@ -256,7 +261,7 @@ extension StageView {
 
     // MARK: Shared parts
 
-    private func piece(_ ctx: CGContext, at point: NSPoint, rotation: CGFloat = 0, scale: CGFloat = 1) {
+    func piece(_ ctx: CGContext, at point: NSPoint, rotation: CGFloat = 0, scale: CGFloat = 1) {
         let size = info.piece.size
         ctx.saveGState()
         ctx.translateBy(x: point.x, y: point.y)
@@ -268,13 +273,13 @@ extension StageView {
         ctx.restoreGState()
     }
 
-    private func fill(_ path: NSBezierPath, white: CGFloat) {
+    func fill(_ path: NSBezierPath, white: CGFloat) {
         NSColor(white: white, alpha: 1).setFill()
         path.fill()
     }
 
     /// A light line with a dark edge, so it can be seen on any wallpaper.
-    private func outlined(from a: NSPoint, to b: NSPoint, width: CGFloat, color: NSColor) {
+    func outlined(from a: NSPoint, to b: NSPoint, width: CGFloat, color: NSColor) {
         let line = NSBezierPath()
         line.move(to: a)
         line.line(to: b)

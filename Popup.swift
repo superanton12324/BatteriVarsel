@@ -91,7 +91,7 @@ final class BatteryPopupView: NSView {
 // MARK: - Figure
 
 enum Entrance: String, CaseIterable {
-    case walk, cape, wire, ufo, fishing, skateboard, ninja, jetpack
+    case walk, cape, wire, ufo, fishing, skateboard, ninja, jetpack, magician, balloons, cannon, miner, surfer
 
     /// Name in the test menu.
     var title: String {
@@ -104,6 +104,11 @@ enum Entrance: String, CaseIterable {
         case .skateboard: return "Skateboard"
         case .ninja: return "Ninja"
         case .jetpack: return "Faldskærm og jetpack"
+        case .magician: return "Tryllekunstner"
+        case .balloons: return "Balloner"
+        case .cannon: return "Kanonkongen"
+        case .miner: return "Minearbejder"
+        case .surfer: return "Surfer"
         }
     }
 
@@ -134,6 +139,11 @@ enum Entrance: String, CaseIterable {
         case .skateboard: return Timing(pull: 1.45...1.75, drop: 2.7, end: 3.2)
         case .ninja: return Timing(pull: 1.4...1.85, drop: 3.2, end: 3.7)
         case .jetpack: return Timing(pull: 1.8...2.2, drop: 3.1, end: 3.6)
+        case .magician: return Timing(pull: 1.3...2.2, drop: 3.3, end: 3.8)
+        case .balloons: return Timing(pull: 1.5...2.0, drop: 3.4, end: 3.9)
+        case .cannon: return Timing(pull: 1.9...2.2, drop: 3.3, end: 3.8)
+        case .miner: return Timing(pull: 2.3...2.7, drop: 3.7, end: 4.2)
+        case .surfer: return Timing(pull: 1.65...2.0, drop: 3.2, end: 3.7)
         }
     }
 
