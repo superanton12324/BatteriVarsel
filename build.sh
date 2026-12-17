@@ -6,7 +6,12 @@ APP="BatteriVarsel.app"
 rm -rf "$APP" AppIcon.iconset
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" AppIcon.iconset
 
-swiftc -O -swift-version 5 -framework IOKit main.swift Popup.swift -o "$APP/Contents/MacOS/BatteriVarsel"
+# One build per Mac type, joined into a single app that runs on macOS 13 and later.
+for arch in arm64 x86_64; do
+  swiftc -O -swift-version 5 -target "$arch-apple-macos13.0" -framework IOKit main.swift Popup.swift -o "BatteriVarsel-$arch"
+done
+lipo -create BatteriVarsel-arm64 BatteriVarsel-x86_64 -output "$APP/Contents/MacOS/BatteriVarsel"
+rm BatteriVarsel-arm64 BatteriVarsel-x86_64
 cp Info.plist "$APP/Contents/Info.plist"
 
 "$APP/Contents/MacOS/BatteriVarsel" --icon AppIcon.iconset
