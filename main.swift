@@ -98,10 +98,75 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-// MARK: - Popup (a floating window that plays the animation)
+// MARK: - Popup (a Liquid Glass panel that shows the battery drop)
+
+/// Draws the battery, the drop and the percentage. It has no background of its
+/// own: the glass behind it comes from the panel. Colors are system colors, so
+/// the popup follows light, dark, and increased-contrast appearances.
+final class BatteryPopupView: NSView {
+    var from = 0
+    var to = 0
+    var drop = 0
+    /// 0 = just dropped (ghost segment fully shown), 1 = settled.
+    var progress: Double = 0 { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let level = max(0, min(100, Double(to))) / 100
+        let ghost = 1 - BatteryAnimation.easeInOut(BatteryAnimation.clamp((progress - 0.15) / 0.6))
+        let lift = sin(progress * Double.pi) * 6
+
+        // Drop, floating above the battery.
+        drawText("\u{2212}\(drop) %", font: BatteryAnimation.roundedFont(size: 30, weight: .semibold),
+                 color: .systemRed, centerX: bounds.midX, y: 170 + CGFloat(lift))
+
+        // Battery body and terminal.
+        let body = NSRect(x: bounds.midX - 110, y: 84, width: 220, height: 72)
+        let outline = NSBezierPath(roundedRect: body.insetBy(dx: 3, dy: 3), xRadius: 18, yRadius: 18)
+        outline.lineWidth = 5
+        NSColor.secondaryLabelColor.setStroke()
+        outline.stroke()
+        NSColor.secondaryLabelColor.setFill()
+        NSBezierPath(roundedRect: NSRect(x: body.maxX + 4, y: body.midY - 10, width: 8, height: 20),
+                     xRadius: 3, yRadius: 3).fill()
+
+        // Charge level, in a system color that matches the level.
+        let inner = body.insetBy(dx: 10, dy: 10)
+        let fillWidth = inner.width * CGFloat(level)
+        if fillWidth > 2 {
+            let fill = NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY,
+                                                        width: fillWidth, height: inner.height),
+                                    xRadius: 10, yRadius: 10)
+            batteryColor(level: level * 100).setFill()
+            fill.fill()
+        }
+
+        // The lost charge, a red segment that fades into the glass.
+        let lostWidth = inner.width * CGFloat(Double(from - to) / 100)
+        if lostWidth > 0 && ghost > 0.01 {
+            NSColor.systemRed.withAlphaComponent(CGFloat(ghost)).setFill()
+            NSRect(x: inner.minX + fillWidth, y: inner.minY, width: lostWidth, height: inner.height).fill()
+        }
+
+        // Percentage under the battery.
+        drawText("\(to) %", font: BatteryAnimation.roundedFont(size: 40, weight: .bold),
+                 color: .labelColor, centerX: bounds.midX, y: 18)
+    }
+
+    private func batteryColor(level: Double) -> NSColor {
+        if level > 20 { return .systemGreen }
+        if level > 10 { return .systemYellow }
+        return .systemRed
+    }
+
+    private func drawText(_ text: String, font: NSFont, color: NSColor, centerX: CGFloat, y: CGFloat) {
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let size = string.size()
+        string.draw(at: NSPoint(x: centerX - size.width / 2, y: y))
+    }
+}
 
 /// Click anywhere on the popup to close it.
-final class PopupView: NSImageView {
+final class PopupRoot: NSView {
     var onClick: (() -> Void)?
     override func mouseDown(with event: NSEvent) { onClick?() }
 }
@@ -114,7 +179,7 @@ final class PopupController {
     func show(from: Int, to: Int, drop: Int) {
         close()
 
-        let size = NSSize(width: 360, height: 200)
+        let size = NSSize(width: 360, height: 220)
         guard let screen = NSScreen.main else { return }
         let area = screen.visibleFrame
         let rect = NSRect(x: area.maxX - size.width - 16, y: area.maxY - size.height - 16,
@@ -129,24 +194,48 @@ final class PopupController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let view = PopupView(frame: NSRect(origin: .zero, size: size))
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.onClick = { [weak self] in self?.close() }
-        panel.contentView = view
+        let battery = BatteryPopupView(frame: NSRect(origin: .zero, size: size))
+        battery.from = from
+        battery.to = to
+        battery.drop = drop
+
+        let root = PopupRoot(frame: NSRect(origin: .zero, size: size))
+        root.onClick = { [weak self] in self?.close() }
+
+        // Liquid Glass on macOS 26 and later; a system material before that.
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: root.bounds)
+            glass.style = .regular
+            glass.cornerRadius = 32
+            glass.contentView = battery
+            glass.autoresizingMask = [.width, .height]
+            root.addSubview(glass)
+        } else {
+            let material = NSVisualEffectView(frame: root.bounds)
+            material.material = .hudWindow
+            material.blendingMode = .behindWindow
+            material.state = .active
+            material.wantsLayer = true
+            material.layer?.cornerRadius = 32
+            material.autoresizingMask = [.width, .height]
+            battery.frame = material.bounds
+            battery.autoresizingMask = [.width, .height]
+            material.addSubview(battery)
+            root.addSubview(material)
+        }
+
+        panel.contentView = root
         panel.orderFrontRegardless()
         self.panel = panel
 
-        let frames = (0..<BatteryAnimation.frameCount).compactMap {
-            BatteryAnimation.frame(at: $0, from: from, to: to, drop: drop)
-        }
-        guard let first = frames.first else { return }
-        view.image = NSImage(cgImage: first, size: size)
-
+        // Step the animation: the battery and the drop run once, then the popup closes.
+        let steps = BatteryAnimation.frameCount
         var index = 0
+        battery.progress = 0
         timer = Timer.scheduledTimer(withTimeInterval: BatteryAnimation.frameDelay, repeats: true) { [weak self] t in
             index += 1
-            if index < frames.count {
-                view.image = NSImage(cgImage: frames[index], size: size)
+            if index < steps {
+                battery.progress = Double(index) / Double(steps - 1)
             } else {
                 t.invalidate()
                 // Hold the final frame, then close this popup (not a newer one).
