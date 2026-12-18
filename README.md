@@ -13,7 +13,7 @@ En lille app til menulinjen på Mac. Hver gang batteriet er faldet 5 %, viser de
 ## Menuen
 
 - **Send testnotifikation:** vis en tilfældig animation, eller vælg en bestemt.
-- **Indstillinger:** gør popup'en og figuren mindre eller større (50-150 %).
+- **Indstillinger:** gør popup'en og figuren mindre eller større (50-150 %). Glasset følger skyderen for Liquid Glass i macOS, eller din egen skyder fra klar til mat.
 - **Søg efter opdateringer:** hent og installer den nyeste version herfra. Kræver version 1.2 eller nyere.
 
 ## Byg selv

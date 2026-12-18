@@ -33,6 +33,8 @@ final class BatteryPopupView: NSView {
     /// Fades in the drop once the figure is out of the way.
     var dropAlpha: CGFloat = 0 { didSet { if dropAlpha != oldValue { needsDisplay = true } } }
     var showsPiece = true { didSet { needsDisplay = true } }
+    /// Strength of the light in the bottom of the glass, from 0 to 1.
+    var sheen: CGFloat = 0
 
     init(layout: BatteryLayout, scale: CGFloat = 1) {
         layoutInfo = layout
@@ -41,6 +43,9 @@ final class BatteryPopupView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The app is never in front when the popup shows, so the first click has to count.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         // Everything is drawn at normal size and scaled to the size of the view.
@@ -51,20 +56,26 @@ final class BatteryPopupView: NSView {
         let body = BatteryLayout.body
         let inner = BatteryLayout.inner
 
-        let outline = NSBezierPath(roundedRect: body.insetBy(dx: 3, dy: 3), xRadius: 18, yRadius: 18)
-        outline.lineWidth = 5
-        NSColor.secondaryLabelColor.setStroke()
-        outline.stroke()
-        NSColor.secondaryLabelColor.setFill()
-        NSBezierPath(roundedRect: NSRect(x: body.maxX + 4, y: body.midY - 10, width: 8, height: 20),
-                     xRadius: 3, yRadius: 3).fill()
+        if sheen > 0 { drawSheen() }
 
-        if info.fillWidth > 2 {
-            let color: NSColor = info.to > 20 ? .systemGreen : info.to > 10 ? .systemYellow : .systemRed
-            color.setFill()
-            let radius = min(10, info.fillWidth / 2)
-            NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: info.fillWidth, height: inner.height),
-                         xRadius: radius, yRadius: radius).fill()
+        if sheen > 0 {
+            if tube == nil { tube = makeImage(drawTube) }
+            if let tube { NSGraphicsContext.current?.cgContext.draw(tube, in: NSRect(origin: .zero, size: BatteryLayout.size)) }
+        } else {
+            let outline = NSBezierPath(roundedRect: body.insetBy(dx: 3, dy: 3), xRadius: 18, yRadius: 18)
+            outline.lineWidth = 5
+            NSColor.secondaryLabelColor.setStroke()
+            outline.stroke()
+            NSColor.secondaryLabelColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: body.maxX + 4, y: body.midY - 10, width: 8, height: 20),
+                         xRadius: 3, yRadius: 3).fill()
+
+            if info.fillWidth > 2 {
+                chargeColor.setFill()
+                let radius = min(10, info.fillWidth / 2)
+                NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: info.fillWidth, height: inner.height),
+                             xRadius: radius, yRadius: radius).fill()
+            }
         }
 
         if showsPiece {
@@ -81,10 +92,226 @@ final class BatteryPopupView: NSView {
         }
     }
 
+    private var chargeColor: NSColor {
+        layoutInfo.to > 20 ? .systemGreen : layoutInfo.to > 10 ? .systemYellow : .systemRed
+    }
+
+    /// Light gathers along the bottom edge of the glass, with a touch of the battery's color.
+    /// It flares up and leans toward the piece while the piece is pulled out.
+    private func drawSheen() {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let card = NSRect(origin: .zero, size: BatteryLayout.size)
+        let flare = sin(.pi * min(1, max(0, pulled)))
+        let strength = sheen * (1 + 0.5 * flare)
+        let poolX = card.midX + (layoutInfo.piece.midX - card.midX) * 0.8 * flare
+
+        ctx.saveGState()
+        ctx.addPath(Self.cardShape(inset: 0))
+        ctx.clip()
+
+        // A wide, flat pool of light that rises from the bottom edge.
+        ctx.saveGState()
+        ctx.translateBy(x: poolX, y: -6)
+        ctx.scaleBy(x: 1, y: 0.36)
+        ctx.drawRadialGradient(gradient([(0.34 * strength, 0), (0.13 * strength, 0.5), (0, 1)]),
+                               startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 185, options: [])
+        ctx.restoreGState()
+
+        // The edge is too slow to draw 60 times a second, so it is drawn once and reused.
+        if edge == nil { edge = makeImage(drawEdge) }
+        if let edge {
+            ctx.setAlpha(strength / Self.maxStrength)
+            ctx.draw(edge, in: card)
+        }
+        ctx.restoreGState()
+    }
+
+    private static let maxStrength: CGFloat = 1.5
+    private var edge: CGImage?
+    private var tube: CGImage?
+
+    /// Called when macOS switches between light and dark while the popup is open.
+    var onAppearanceChange: (() -> Void)?
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        edge = nil
+        tube = nil
+        needsDisplay = true
+        onAppearanceChange?()
+    }
+
+    private static func cardShape(inset: CGFloat) -> CGPath {
+        CGPath(roundedRect: NSRect(origin: .zero, size: BatteryLayout.size).insetBy(dx: inset, dy: inset),
+               cornerWidth: 32 - inset, cornerHeight: 32 - inset, transform: nil)
+    }
+
+    private func gradient(_ stops: [(alpha: CGFloat, location: CGFloat)]) -> CGGradient {
+        let light = NSColor.white.blended(withFraction: 0.3, of: chargeColor) ?? .white
+        return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                          colors: stops.map { light.withAlphaComponent($0.alpha).cgColor } as CFArray,
+                          locations: stops.map { $0.location })!
+    }
+
+    private func makeImage(_ draw: (CGContext) -> Void) -> CGImage? {
+        let pixels = bounds.width / BatteryLayout.size.width * (window?.backingScaleFactor ?? 2)
+        guard let ctx = CGContext(data: nil, width: Int(BatteryLayout.size.width * pixels),
+                                  height: Int(BatteryLayout.size.height * pixels), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.scaleBy(x: pixels, y: pixels)
+        draw(ctx)
+        return ctx.makeImage()
+    }
+
+    /// The edge of the card at full strength: a soft glow at the bottom and a bright lens rim all the way round.
+    private func drawEdge(_ ctx: CGContext) {
+        let card = NSRect(origin: .zero, size: BatteryLayout.size)
+        // Each narrower stroke replaces the one below it, so faint layers don't add up to grain.
+        ctx.saveGState()
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.setBlendMode(.copy)
+        for width in stride(from: CGFloat(18), to: 1.5, by: -0.75) {
+            let full = 0.34 * pow(1 - width / 18, 1.6) * Self.maxStrength
+            stroke(ctx, card, radius: 32, inset: 0, width: width, gradient([(full, 0), (full * 0.35, 0.16), (full * 0.22, 1)]),
+                   from: .zero, to: CGPoint(x: 0, y: card.height))
+        }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+        drawRim(ctx, card, radius: 32, width: 1.5, strength: 1)
+    }
+
+    /// A lens rim: white light that is brightest in two opposite corners, where it also splits into colors.
+    private func drawRim(_ ctx: CGContext, _ rect: NSRect, radius: CGFloat, width: CGFloat, strength: CGFloat) {
+        let start = CGPoint(x: rect.minX, y: rect.maxY), end = CGPoint(x: rect.maxX, y: rect.minY)
+        func corners(_ color: NSColor, _ peak: CGFloat, _ middle: CGFloat) -> CGGradient {
+            let alphas = [peak, middle, middle, peak].map { color.withAlphaComponent($0 * strength).cgColor }
+            return CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: alphas as CFArray,
+                              locations: [0.04, 0.34, 0.66, 0.96])!
+        }
+        let cyan = NSColor(srgbRed: 0.25, green: 0.85, blue: 1, alpha: 1)
+        let violet = NSColor(srgbRed: 0.6, green: 0.35, blue: 1, alpha: 1)
+        let warm = NSColor(srgbRed: 1, green: 0.5, blue: 0.3, alpha: 1)
+        stroke(ctx, rect, radius: radius, inset: width * 2.4, width: width * 1.2, corners(warm, 0.35, 0), from: start, to: end)
+        stroke(ctx, rect, radius: radius, inset: width * 1.6, width: width * 1.2, corners(violet, 0.4, 0), from: start, to: end)
+        stroke(ctx, rect, radius: radius, inset: width * 0.8, width: width * 1.2, corners(cyan, 0.6, 0.06), from: start, to: end)
+        stroke(ctx, rect, radius: radius, inset: 0, width: width, corners(.white, 0.95, 0.4), from: start, to: end)
+    }
+
+    private func stroke(_ ctx: CGContext, _ rect: NSRect, radius: CGFloat, inset: CGFloat, width: CGFloat,
+                        _ gradient: CGGradient, from: CGPoint, to: CGPoint) {
+        let middle = inset + width / 2
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: middle, dy: middle),
+                           cornerWidth: radius - middle, cornerHeight: radius - middle, transform: nil))
+        ctx.setLineWidth(width)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        ctx.drawLinearGradient(gradient, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    /// The battery as a glass tube with the charge lying inside it.
+    private func drawTube(_ ctx: CGContext) {
+        let body = BatteryLayout.body, inner = BatteryLayout.inner
+        func fill(_ rect: NSRect, _ radius: CGFloat, _ stops: [(NSColor, CGFloat)]) {
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.clip()
+            let colors = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops.map { $0.0.cgColor } as CFArray,
+                                    locations: stops.map { $0.1 })!
+            ctx.drawLinearGradient(colors, start: CGPoint(x: 0, y: rect.minY), end: CGPoint(x: 0, y: rect.maxY), options: [])
+            ctx.restoreGState()
+        }
+        let white = { (alpha: CGFloat) in NSColor.white.withAlphaComponent(alpha) }
+        // A faint dark line outside the glass keeps the shape visible on a white background.
+        let shade = [(NSColor.black.withAlphaComponent(0.28), CGFloat(0)), (NSColor.black.withAlphaComponent(0.16), CGFloat(1))]
+
+        let cap = NSRect(x: body.maxX + 4, y: body.midY - 11, width: 9, height: 22)
+        for (rect, radius) in [(body, CGFloat(22)), (cap, CGFloat(4))] {
+            fill(rect.insetBy(dx: -1, dy: -1), radius + 1, shade)
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.setBlendMode(.clear)
+            ctx.fillPath()
+            ctx.restoreGState()
+            fill(rect, radius, [(white(0.3), 0), (white(0.1), 0.3), (white(0.08), 0.75), (white(0.22), 1)])
+        }
+        drawRim(ctx, cap, radius: 4, width: 1, strength: 0.9)
+
+        if layoutInfo.fillWidth > 2 {
+            let charge = NSRect(x: inner.minX, y: inner.minY, width: layoutInfo.fillWidth, height: inner.height)
+            let radius = min(12, charge.width / 2)
+            let light = chargeColor.blended(withFraction: 0.35, of: .white) ?? chargeColor
+            let deep = chargeColor.blended(withFraction: 0.14, of: .black) ?? chargeColor
+            fill(charge, radius, [(light, 0), (chargeColor, 0.3), (deep, 0.8), (chargeColor, 1)])
+            if charge.width > 16 {
+                // Light from above on the surface of the charge.
+                fill(NSRect(x: charge.minX + 5, y: charge.maxY - 14, width: charge.width - 10, height: 10), 5,
+                     [(white(0), 0), (white(0.26), 1)])
+            }
+        }
+        drawRim(ctx, body, radius: 22, width: 1.5, strength: 1)
+    }
+
     private func drawText(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor, y: CGFloat) {
         let string = NSAttributedString(string: text, attributes: [
             .font: BatteryAnimation.roundedFont(size: size, weight: weight), .foregroundColor: color])
+        // On clear glass anything can be behind the text, so it gets a soft halo in the opposite tone.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if sheen > 0 {
+            let halo = NSShadow()
+            halo.shadowBlurRadius = 10
+            halo.shadowColor = NSColor.textBackgroundColor.withAlphaComponent(0.6)
+            halo.set()
+        }
         string.draw(at: NSPoint(x: BatteryLayout.size.width / 2 - string.size().width / 2, y: y))
+    }
+}
+
+// MARK: - System glass setting
+
+enum GlassLook {
+    /// The slider in System Settings: 0 is the clearest glass, 1 the most frosted. Nil if it was never moved.
+    static var systemTint: Double? {
+        let global = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)
+        return (global?["NSGlassTintAmount"] as? NSNumber)?.doubleValue
+    }
+
+    /// The amount in use: the app's own slider, or the one in System Settings.
+    static var tint: Double { Settings.glassTint ?? systemTint ?? 0 }
+
+    /// The glass is Apple's, but the light on it is ours, so it has to follow along: full on clear glass,
+    /// weaker on frosted glass, and off when the system asks for plain surfaces.
+    static var sheen: CGFloat {
+        guard #available(macOS 26.0, *), !wantsPlainSurfaces else { return 0 }
+        return 1 - 0.4 * CGFloat(min(1, max(0, tint)))
+    }
+
+    private static var wantsPlainSurfaces: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    /// NSGlassEffectView follows System Settings by itself and has no amount to set. For the app's own slider
+    /// we change the values in its glass filter. If a macOS update renames them, the popup keeps the system look.
+    static func applyOwnTint(to view: NSView) {
+        guard let tint = Settings.glassTint, !wantsPlainSurfaces, let layer = view.layer else { return }
+        setTint(tint, in: layer)
+    }
+
+    private static func setTint(_ tint: Double, in layer: CALayer) {
+        if let filters = layer.filters as? [NSObject], filters.contains(where: { "\($0)" == "glassBackground" }) {
+            layer.filters = filters.map { filter in
+                let keys = filter.responds(to: NSSelectorFromString("inputKeys")) ? filter.value(forKey: "inputKeys") as? [String] : nil
+                guard "\(filter)" == "glassBackground", let keys, let copy = filter.copy() as? NSObject else { return filter }
+                let values = ["inputBlurFillNormalOpacity": tint, "inputBlurFillBlurRadius": min(8, tint * 16),
+                              "inputBlurRadius": 4 + 6 * min(1, tint * 2)]
+                for (key, value) in values where keys.contains(key) { copy.setValue(value, forKey: key) }
+                return copy
+            }
+        }
+        layer.sublayers?.forEach { setTint(tint, in: $0) }
     }
 }
 
@@ -443,7 +670,11 @@ final class StageView: NSView {
 /// Click anywhere on the popup to close it.
 final class PopupRoot: NSView {
     var onClick: (() -> Void)?
-    override func mouseDown(with event: NSEvent) { onClick?() }
+    // Closes on release, so the glass has time to react to the press.
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
 }
 
 final class PopupController {
@@ -461,10 +692,21 @@ final class PopupController {
         let info = BatteryLayout(from: from, to: to, drop: drop)
 
         let battery = BatteryPopupView(layout: info, scale: scale)
+        battery.sheen = GlassLook.sheen
         let panel = makePanel(frame: rect, level: .floating)
         panel.hasShadow = true
         panel.contentView = glass(around: battery, cornerRadius: 32 * scale)
-        panel.orderFrontRegardless()
+        appear(panel, at: rect)
+        // The glass layers exist only after the first pass, and macOS rebuilds them when the appearance changes.
+        if let content = panel.contentView {
+            CATransaction.flush()
+            GlassLook.applyOwnTint(to: content)
+            battery.onAppearanceChange = { [weak content] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    if let content { GlassLook.applyOwnTint(to: content) }
+                }
+            }
+        }
         self.panel = panel
 
         // With Reduce Motion turned on, the result is shown without the figure.
@@ -518,10 +760,31 @@ final class PopupController {
         return stage
     }
 
-    func close() {
+    /// Fades in while gliding a little way down from the menu bar.
+    private func appear(_ panel: NSPanel, at rect: NSRect) {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.alphaValue = 0
+        if !still { panel.setFrame(rect.offsetBy(dx: 0, dy: 14), display: false) }
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().alphaValue = 1
+            if !still { panel.animator().setFrame(rect, display: true) }
+        }
+    }
+
+    func close(animated: Bool = false) {
         timer?.invalidate()
         timer = nil
-        panel?.orderOut(nil)
+        if animated, let leaving = panel {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.25
+                leaving.animator().alphaValue = 0
+            }, completionHandler: { leaving.orderOut(nil) })
+        } else {
+            panel?.orderOut(nil)
+        }
         panel = nil
         stagePanel?.orderOut(nil)
         stagePanel = nil
@@ -530,7 +793,7 @@ final class PopupController {
     /// Holds the result for a moment, then closes this popup but not a newer one.
     private func closeLater(_ shown: NSPanel) {
         DispatchQueue.main.asyncAfter(deadline: .now() + BatteryAnimation.holdDelay) { [weak self] in
-            if self?.panel === shown { self?.close() }
+            if self?.panel === shown { self?.close(animated: true) }
         }
     }
 
@@ -549,12 +812,14 @@ final class PopupController {
     /// Liquid Glass on macOS 26 and later; a system material before that.
     private func glass(around content: NSView, cornerRadius: CGFloat) -> NSView {
         let root = PopupRoot(frame: content.frame)
-        root.onClick = { [weak self] in self?.close() }
+        root.onClick = { [weak self] in self?.close(animated: true) }
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: root.bounds)
-            glass.style = .regular
+            glass.style = .clear
             glass.cornerRadius = cornerRadius
             glass.contentView = content
+            // Clicking closes the popup, so the glass should answer the press like other controls.
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             root.addSubview(glass)
         } else {
             let material = NSVisualEffectView(frame: root.bounds)
