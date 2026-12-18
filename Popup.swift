@@ -35,6 +35,8 @@ final class BatteryPopupView: NSView {
     var showsPiece = true { didSet { needsDisplay = true } }
     /// Strength of the light in the bottom of the glass, from 0 to 1.
     var sheen: CGFloat = 0
+    /// Shows "Oplader" and a light that runs through the charge, instead of a lost piece.
+    var charging = false
 
     init(layout: BatteryLayout, scale: CGFloat = 1) {
         layoutInfo = layout
@@ -78,7 +80,9 @@ final class BatteryPopupView: NSView {
             }
         }
 
-        if showsPiece {
+        if charging { drawChargeLight() }
+
+        if showsPiece && !charging {
             NSColor.systemRed.setFill()
             NSBezierPath(roundedRect: info.piece, xRadius: 3, yRadius: 3).fill()
         }
@@ -86,10 +90,26 @@ final class BatteryPopupView: NSView {
         // The number counts down while the piece is pulled out.
         let shown = Int((CGFloat(info.from) + CGFloat(info.to - info.from) * pulled).rounded())
         drawText("\(shown) %", size: 40, weight: .bold, color: .labelColor, y: 18)
-        if dropAlpha > 0 {
+        if charging && dropAlpha > 0 {
+            drawText("\u{26A1}\u{FE0E} Oplader", size: 26, weight: .semibold,
+                     color: NSColor.systemGreen.withAlphaComponent(dropAlpha), y: 168 + 6 * dropAlpha)
+        } else if dropAlpha > 0 {
             drawText("\u{2212}\(info.drop) %", size: 30, weight: .semibold,
                      color: NSColor.systemRed.withAlphaComponent(dropAlpha), y: 166 + 8 * dropAlpha)
         }
+    }
+
+    /// A band of light that runs through the charge while it fills up.
+    private func drawChargeLight() {
+        let inner = BatteryLayout.inner, width = layoutInfo.fillWidth
+        guard pulled > 0, pulled < 1, width > 2 else { return }
+        let charge = NSRect(x: inner.minX, y: inner.minY, width: width, height: inner.height)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: charge, xRadius: min(12, width / 2), yRadius: min(12, width / 2)).addClip()
+        let x = charge.minX - 50 + (width + 100) * pulled
+        NSGradient(colors: [.white.withAlphaComponent(0), .white.withAlphaComponent(0.7), .white.withAlphaComponent(0)])?
+            .draw(in: NSRect(x: x - 30, y: charge.minY, width: 60, height: charge.height), angle: 0)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     private var chargeColor: NSColor {
@@ -319,6 +339,45 @@ enum GlassLook {
 
 enum Entrance: String, CaseIterable {
     case walk, cape, wire, ufo, fishing, skateboard, ninja, jetpack, magician, balloons, cannon, miner, surfer
+    case rocket
+    case helicopter
+    case pogo
+    case trampoline
+    case broom
+    case magnet
+    case vacuum
+    case crane
+    case climber
+    case raceCar
+    case train
+    case kite
+    case hotAirBalloon
+    case teleport
+    case portal
+    case lasso
+    case archer
+    case diver
+    case slingshot
+    case bubble
+    case paperPlane
+    case sled
+    case rainbow
+    case hangGlider
+    case bicycle
+    case ghost
+    case knight
+    case fairy
+    case jackInBox
+    case elevator
+    case bee
+    case pirate
+    case astronaut
+    case pizza
+    case snail
+    case football
+    case golf
+    /// Shown at 5 % and below, never picked at random.
+    case sos
 
     /// Name in the test menu.
     var title: String {
@@ -336,6 +395,44 @@ enum Entrance: String, CaseIterable {
         case .cannon: return "Kanonkongen"
         case .miner: return "Minearbejder"
         case .surfer: return "Surfer"
+        case .rocket: return "Raket"
+        case .helicopter: return "Helikopter"
+        case .pogo: return "Pogostok"
+        case .trampoline: return "Trampolin"
+        case .broom: return "Heksekost"
+        case .magnet: return "Magnet"
+        case .vacuum: return "Støvsuger"
+        case .crane: return "Kran"
+        case .climber: return "Klatrer"
+        case .raceCar: return "Racerbil"
+        case .train: return "Tog"
+        case .kite: return "Drage"
+        case .hotAirBalloon: return "Luftballon"
+        case .teleport: return "Teleport"
+        case .portal: return "Portal"
+        case .lasso: return "Cowboy"
+        case .archer: return "Bueskytte"
+        case .diver: return "Udspringer"
+        case .slingshot: return "Slangebøsse"
+        case .bubble: return "Sæbeboble"
+        case .paperPlane: return "Papirfly"
+        case .sled: return "Kælk"
+        case .rainbow: return "Regnbue"
+        case .hangGlider: return "Hangglider"
+        case .bicycle: return "Cykel"
+        case .ghost: return "Spøgelse"
+        case .knight: return "Ridder"
+        case .fairy: return "Fe"
+        case .jackInBox: return "Trold i æske"
+        case .elevator: return "Elevator"
+        case .bee: return "Humlebi"
+        case .pirate: return "Pirat"
+        case .astronaut: return "Astronaut"
+        case .pizza: return "Pizzabud"
+        case .snail: return "Snegl"
+        case .football: return "Fodbold"
+        case .golf: return "Golf"
+        case .sos: return "SOS"
         }
     }
 
@@ -371,16 +468,14 @@ enum Entrance: String, CaseIterable {
         case .cannon: return Timing(pull: 1.9...2.2, drop: 3.3, end: 3.8)
         case .miner: return Timing(pull: 2.3...2.7, drop: 3.7, end: 4.2)
         case .surfer: return Timing(pull: 1.65...2.0, drop: 3.2, end: 3.7)
+        // The extra entrances share one schedule (see ExtraKit.swift).
+        default: return Timing(pull: 1.4...1.8, drop: 3.0, end: 3.5)
         }
     }
 
-    private static var last: Entrance?
-
     /// A random entrance that differs from the previous one.
     static func next() -> Entrance {
-        let pick = allCases.filter { $0 != last }.randomElement() ?? .walk
-        last = pick
-        return pick
+        ShuffleBag.next("entrances", from: allCases.filter { $0 != .sos }) ?? .walk
     }
 }
 
@@ -393,9 +488,12 @@ struct Pose {
     /// Length of the cape, or nil when there is none.
     var cape: CGFloat?
     var anchor: NSPoint?
+    /// Where the eyes look, from -1 (left) to 1 (right).
+    var look: CGFloat = 0
+    var eyesClosed = false
 }
 
-final class StageView: NSView {
+class StageView: NSView {
     static let grabTime = 0.7
     static let leaveTime = 1.2
 
@@ -404,6 +502,10 @@ final class StageView: NSView {
     /// Lower left corner of the glass panel, in this view's coordinates.
     let origin: NSPoint
     var time: Double = 0 { didSet { needsDisplay = true } }
+    /// Real seconds since the popup opened. The scene's own `time` is worked out from it.
+    var clock: Double = 0 { didSet { time = sceneTime(clock) } }
+    /// The notch, or where it would be, in this view's coordinates. The figure lives in there.
+    var notchRect = NSRect.zero
 
     // The Claude Code mascot. Each cell is twice as tall as it is wide, as in the terminal.
     private let rows = [
@@ -425,7 +527,7 @@ final class StageView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    var totalTime: Double { entrance.timing.end }
+    var totalTime: Double { travel == .none ? naturalEnd / pace : exitEnd + tail }
 
     /// How far the piece is out of the battery.
     var pulled: CGFloat { ease(entrance.timing.pull.lowerBound, entrance.timing.pull.upperBound) }
@@ -546,10 +648,83 @@ final class StageView: NSView {
         return pose
     }
 
+    // MARK: Notch
+
+    // The figure leaves the notch and travels to the battery in a way that fits its scene
+    // (see Travel.swift), plays the scene's own grab at a calm pace, and leaves past the right edge.
+
+    var travel: Travel { type(of: self) == StageView.self ? entrance.travel : .none }
+
+    /// Scene times: in place and ready, and done grabbing.
+    var settled: Double { travel == .dive ? 1.0 : entrance.timing.pull.lowerBound - 0.1 }
+    /// The diver leaves with the scene's own somersault, so the scene plays to its end.
+    var grabbed: Double { travel == .dive ? 2.95 : entrance.timing.pull.upperBound + 0.08 }
+    var dropAt: Double { entrance.timing.drop }
+    var tail: Double { entrance.timing.end - entrance.timing.drop }
+    /// How fast the scene's own part plays. Below 1 is calmer.
+    var pace: Double { 0.6 }
+    /// The scene's length when it does not travel.
+    var naturalEnd: Double { entrance.timing.end }
+
+    var outTime: Double { travel.times.out }
+    var holdTime: Double { travel.times.hold }
+    var exitTime: Double { travel.times.exit }
+    /// Distance walked on the trip, so the legs move while the scene stands still.
+    var travelWalk: CGFloat?
+    var playStart: Double { outTime + holdTime }
+    var playEnd: Double { playStart + (grabbed - settled) / pace }
+    var exitEnd: Double { playEnd + exitTime }
+
+    func sceneTime(_ clock: Double) -> Double {
+        guard travel != .none else { return clock * pace }
+        if clock < playStart { return settled }
+        if clock < playEnd { return settled + (clock - playStart) * pace }
+        if clock < exitEnd { return grabbed }
+        return dropAt + clock - exitEnd
+    }
+
+    /// How far the notch opens, like a door, while the figure comes out.
+    var doorOpen: CGFloat {
+        guard travel != .none else { return 0 }
+        let t = clock / (outTime * 0.4)
+        return CGFloat(max(0, min(1, t * 5, (1 - t) * 3)))
+    }
+
+    var notchCenter: NSPoint {
+        if notchRect.isEmpty { return NSPoint(x: bounds.midX, y: bounds.maxY - 16) }
+        return NSPoint(x: notchRect.midX, y: notchRect.midY)
+    }
+
+    func drawNotchDoor(_ ctx: CGContext) {
+        let open = doorOpen
+        guard open > 0 else { return }
+        let notch = notchRect.isEmpty ? NSRect(x: bounds.midX - 95, y: bounds.maxY - 32, width: 190, height: 32) : notchRect
+        let width = notch.width + 44 * open, height = notch.height + 10 * open
+        let door = NSRect(x: notch.midX - width / 2, y: notch.maxY - height, width: width, height: height + 20)
+        if entrance == .sos {
+            // At 5 % the notch glows red.
+            let glow = 0.5 + 0.5 * CGFloat(sin(time * 10))
+            NSColor.systemRed.withAlphaComponent(0.55 * open * glow).setFill()
+            NSBezierPath(roundedRect: door.insetBy(dx: -5, dy: -5), xRadius: height * 0.5, yRadius: height * 0.5).fill()
+        }
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: door, xRadius: height * 0.45, yRadius: height * 0.45).fill()
+    }
+
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        if travel == .none {
+            drawStage(ctx)
+        } else if clock < exitEnd {
+            drawTravel(ctx)
+        }
+        drawNotchDoor(ctx)
+    }
+
+    /// The scene itself. Subclasses draw their own.
+    func drawStage(_ ctx: CGContext) {
         guard let arrive = entrance.arriveTime else {
             drawScene(ctx)
             return
@@ -574,7 +749,7 @@ final class StageView: NSView {
         ctx.translateBy(x: 0, y: -cell.height * 2.5)
         ctx.scaleBy(x: 2 - pose.squash, y: pose.squash)
         if let length = pose.cape { drawCape(length: length) }
-        drawBody(walked: pose.walked)
+        drawBody(walked: pose.walked, look: pose.look, eyesClosed: pose.eyesClosed)
         extras()
         ctx.restoreGState()
     }
@@ -630,7 +805,7 @@ final class StageView: NSView {
         cape.fill()
     }
 
-    private func drawBody(walked: CGFloat?) {
+    private func drawBody(walked: CGFloat?, look: CGFloat, eyesClosed: Bool) {
         let left = -CGFloat(rows[0].count) * cell.width / 2
         let body = NSBezierPath()
         let eyes = NSBezierPath()
@@ -638,14 +813,19 @@ final class StageView: NSView {
             for (c, ch) in row.enumerated() where ch != "." {
                 let rect = NSRect(x: left + CGFloat(c) * cell.width, y: CGFloat(rows.count - r) * cell.height,
                                   width: cell.width, height: cell.height)
-                (ch == "E" ? eyes : body).appendRect(rect)
+                body.appendRect(rect)
+                guard ch == "E" else { continue }
+                // The eyes slide a little toward where the figure looks.
+                var eye = rect.offsetBy(dx: max(-1, min(1, look)) * cell.width * 0.67, dy: 0)
+                if eyesClosed { eye = NSRect(x: eye.minX, y: eye.midY - 0.75, width: eye.width, height: 1.5) }
+                eyes.appendRect(eye)
             }
         }
 
         for (i, column) in legColumns.enumerated() {
             var offset: CGFloat = 0
             var lift: CGFloat = 0
-            if let walked {
+            if let walked = walked ?? travelWalk {
                 // Half of each step the foot stays on the ground, the other half it swings forward.
                 let reach: CGFloat = 3
                 let raw = abs(walked) / (4 * reach) + (i % 2 == 0 ? 0 : 0.5)
@@ -683,16 +863,36 @@ final class PopupController {
     private var stagePanel: NSPanel?
     private var timer: Timer?
 
+    var isShowing: Bool { panel != nil }
+
+    /// The battery fell. At 5 % and below the figure brings an SOS sign.
     func show(from: Int, to: Int, drop: Int, entrance: Entrance? = nil) {
+        let entrance = entrance ?? (to <= 5 ? .sos : .next())
+        present(BatteryLayout(from: from, to: to, drop: drop), charging: false) { frame, info, origin in
+            StageView(frame: frame, entrance: entrance, info: info, origin: origin)
+        }
+    }
+
+    /// The charger was plugged in.
+    func showCharging(percent: Int, scene: ChargeScene? = nil) {
+        let scene = scene ?? .next()
+        present(BatteryLayout(from: percent, to: percent, drop: 0), charging: true) { frame, info, origin in
+            ChargeStage(frame: frame, scene: scene, info: info, origin: origin)
+        }
+    }
+
+    private func present(_ info: BatteryLayout, charging: Bool,
+                         makeStage: (NSRect, BatteryLayout, NSPoint) -> StageView) {
         close()
+        NotchWatcher.shared.stopPeek()
         guard let screen = NSScreen.main else { return }
 
         let scale = CGFloat(Settings.scale)
         let rect = Self.popupFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
-        let info = BatteryLayout(from: from, to: to, drop: drop)
 
         let battery = BatteryPopupView(layout: info, scale: scale)
         battery.sheen = GlassLook.sheen
+        battery.charging = charging
         let panel = makePanel(frame: rect, level: .floating)
         panel.hasShadow = true
         panel.contentView = glass(around: battery, cornerRadius: 32 * scale)
@@ -718,8 +918,10 @@ final class PopupController {
             return
         }
 
-        let stage = Self.makeStage(screen: screen.frame, popup: rect, scale: scale,
-                                   entrance: entrance ?? .next(), info: info)
+        let stage = makeStage(NSRect(origin: .zero, size: screen.frame.size), info,
+                              NSPoint(x: (rect.minX - screen.frame.minX) / scale, y: (rect.minY - screen.frame.minY) / scale))
+        stage.setBoundsSize(NSSize(width: screen.frame.width / scale, height: screen.frame.height / scale))
+        stage.notchRect = Notch.rect(on: screen, in: screen.frame, scale: scale)
         // Above the menu bar, so the figure can come out of the notch. Clicks pass through.
         let stagePanel = makePanel(frame: screen.frame, level: .statusBar)
         stagePanel.ignoresMouseEvents = true
@@ -730,12 +932,12 @@ final class PopupController {
         self.stagePanel = stagePanel
 
         let start = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
-            stage.time = CACurrentMediaTime() - start
+        let timer = Timer(timeInterval: 1.0 / PowerSaving.framesPerSecond, repeats: true) { [weak self] t in
+            stage.clock = CACurrentMediaTime() - start
             battery.pulled = stage.pulled
             battery.dropAlpha = stage.dropAlpha
             if battery.showsPiece && stage.pulled > 0 { battery.showsPiece = false }
-            if stage.time >= stage.totalTime {
+            if stage.clock >= stage.totalTime {
                 t.invalidate()
                 stagePanel.orderOut(nil)
                 self?.closeLater(panel)
@@ -757,6 +959,7 @@ final class PopupController {
         let stage = StageView(frame: NSRect(origin: .zero, size: screen.size), entrance: entrance, info: info,
                               origin: NSPoint(x: (popup.minX - screen.minX) / scale, y: (popup.minY - screen.minY) / scale))
         stage.setBoundsSize(NSSize(width: screen.width / scale, height: screen.height / scale))
+        stage.notchRect = NSRect(x: screen.width / scale / 2 - 95, y: screen.height / scale - 32, width: 190, height: 32)
         return stage
     }
 

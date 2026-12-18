@@ -4,13 +4,6 @@ import ImageIO
 import UniformTypeIdentifiers
 import UserNotifications
 
-// MARK: - Settings
-
-/// Send a notification every time the battery falls this many percentage points.
-let stepPercent = 5
-/// How often the battery level is read.
-let pollSeconds: TimeInterval = 20
-
 // MARK: - Battery
 
 struct BatteryReading {
@@ -36,38 +29,6 @@ func readBattery() -> BatteryReading? {
         return BatteryReading(percent: percent, onBattery: onBattery)
     }
     return nil
-}
-
-/// Tracks the level the last notification was sent at, and fires each time
-/// the battery has dropped `stepPercent` below it while on battery power.
-final class BatteryMonitor {
-    private var anchor: Int?
-
-    func tick() {
-        guard let reading = readBattery() else { return }
-
-        // Plugged in: start counting from scratch when unplugged again.
-        guard reading.onBattery else {
-            anchor = nil
-            return
-        }
-
-        guard let start = anchor else {
-            anchor = reading.percent
-            return
-        }
-
-        if reading.percent > start {
-            anchor = reading.percent
-            return
-        }
-
-        let drop = start - reading.percent
-        if drop >= stepPercent {
-            Notifier.shared.sendDrop(from: start, to: reading.percent, drop: drop)
-            anchor = reading.percent
-        }
-    }
 }
 
 // MARK: - Notifications
@@ -319,8 +280,6 @@ func makeIcon(into directory: String) {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private var timer: Timer?
-    private let monitor = BatteryMonitor()
     private let update = UpdateMenu()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -333,6 +292,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let test = NSMenuItem(title: "Send testnotifikation", action: nil, keyEquivalent: "")
         test.submenu = makeTestMenu()
         menu.addItem(test)
+        let charge = NSMenuItem(title: "Test opladning", action: nil, keyEquivalent: "")
+        charge.submenu = makeChoiceMenu(ChargeScene.allCases.map { ($0.title, $0.rawValue) }, action: #selector(sendCharge(_:)))
+        menu.addItem(charge)
+        let peek = NSMenuItem(title: "Test notch-kig", action: nil, keyEquivalent: "")
+        peek.submenu = makeChoiceMenu(PeekKind.allCases.map { ($0.title, $0.rawValue) }, action: #selector(sendPeek(_:)))
+        menu.addItem(peek)
         menu.addItem(.separator())
         let settings = NSMenuItem(title: "Indstillinger…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
@@ -343,10 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
         statusItem = item
 
-        monitor.tick()
-        timer = Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { [weak self] _ in
-            self?.monitor.tick()
-        }
+        BatteryMonitor.shared.start()
+        NotchWatcher.shared.start()
 
         // "--test" shows a random entrance; "--test cape" shows that one (names in Entrance).
         if let flag = CommandLine.arguments.firstIndex(of: "--test") {
@@ -372,6 +335,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func sendTest(_ sender: NSMenuItem) {
         let entrance = (sender.representedObject as? String).flatMap(Entrance.init(rawValue:))
         PopupController.shared.show(from: 40, to: 35, drop: 5, entrance: entrance)
+    }
+
+    private func makeChoiceMenu(_ choices: [(String, String)], action: Selector) -> NSMenu {
+        let menu = NSMenu()
+        for (title, name) in [("Tilfældig", "")] + choices {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = name
+            menu.addItem(item)
+            if name.isEmpty { menu.addItem(.separator()) }
+        }
+        return menu
+    }
+
+    @objc private func sendCharge(_ sender: NSMenuItem) {
+        let percent = readBattery()?.percent ?? 60
+        PopupController.shared.showCharging(percent: percent,
+                                            scene: (sender.representedObject as? String).flatMap(ChargeScene.init(rawValue:)))
+    }
+
+    @objc private func sendPeek(_ sender: NSMenuItem) {
+        // The menu is still closing, so wait a moment.
+        let kind = (sender.representedObject as? String).flatMap(PeekKind.init(rawValue:)) ?? .next()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NotchWatcher.shared.peek(kind) }
     }
 
     @objc private func openSettings() { SettingsWindow.shared.show() }
