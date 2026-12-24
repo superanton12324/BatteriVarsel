@@ -282,6 +282,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let update = UpdateMenu()
 
+    @objc private func toggleLogin(_ sender: NSMenuItem) {
+        LoginItem.set(!LoginItem.isOn)
+        sender.state = LoginItem.isOn ? .on : .off
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notifier.shared.setUp()
 
@@ -303,6 +308,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         menu.addItem(settings)
         menu.addItem(update.item)
+        LoginItem.setUpFirstTime()
+        let login = NSMenuItem(title: "Start ved login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
+        login.target = self
+        login.state = LoginItem.isOn ? .on : .off
+        menu.addItem(login)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Afslut Batteri-varsel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu

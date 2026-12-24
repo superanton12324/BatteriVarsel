@@ -33,6 +33,7 @@ Er skærmen slukket eller låst, eller har du ikke rørt Mac'en i et minut, vent
 - **Send testnotifikation:** vis en tilfældig animation, eller vælg en bestemt blandt de 50.
 - **Test opladning** og **Test notch-kig:** prøv opladnings-animationerne og kiggene ved notchen.
 - **Indstillinger:** gør popup'en og figuren mindre eller større (50-150 %). Glasset følger skyderen for Liquid Glass i macOS, eller din egen skyder fra klar til mat.
+- **Start ved login:** appen åbner af sig selv, hver gang du logger ind. Slå det fra med fluebenet i menuen.
 - **Søg efter opdateringer:** hent og installer den nyeste version herfra. Kræver version 1.2 eller nyere.
 
 ## Byg selv
