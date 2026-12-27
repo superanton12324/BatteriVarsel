@@ -656,11 +656,20 @@ class StageView: NSView {
     var travel: Travel { type(of: self) == StageView.self ? entrance.travel : .none }
 
     /// Scene times: in place and ready, and done grabbing.
-    var settled: Double { travel == .dive ? 1.0 : entrance.timing.pull.lowerBound - 0.1 }
-    /// The diver leaves with the scene's own somersault, so the scene plays to its end.
-    var grabbed: Double { travel == .dive ? 2.95 : entrance.timing.pull.upperBound + 0.08 }
+    var settled: Double {
+        if travel == .appear { return 0 }
+        if let start = entrance.tripStart { return start }
+        return travel == .dive ? 1.0 : entrance.timing.pull.lowerBound - 0.1
+    }
+    /// A scene that leaves on its own plays to its end.
+    var grabbed: Double {
+        if travel == .dive { return 2.95 }
+        if leavesByItself { return entrance.timing.end }
+        return entrance.tripEnd ?? entrance.timing.pull.upperBound + 0.08
+    }
+    var leavesByItself: Bool { travel != .none && (travel == .appear || entrance.leavesByItself) }
     var dropAt: Double { entrance.timing.drop }
-    var tail: Double { entrance.timing.end - entrance.timing.drop }
+    var tail: Double { max(0, entrance.timing.end - max(grabbed, entrance.timing.drop)) }
     /// How fast the scene's own part plays. Below 1 is calmer.
     var pace: Double { 0.6 }
     /// The scene's length when it does not travel.
@@ -668,9 +677,15 @@ class StageView: NSView {
 
     var outTime: Double { travel.times.out }
     var holdTime: Double { travel.times.hold }
-    var exitTime: Double { travel.times.exit }
+    var exitTime: Double { leavesByItself ? 0 : travel.times.exit }
     /// Distance walked on the trip, so the legs move while the scene stands still.
     var travelWalk: CGFloat?
+    /// Distance rolled on the trip, so wheels turn.
+    var travelRoll: CGFloat?
+    /// -1 while the scene is drawn mirrored, so a vehicle faces the way it travels.
+    var tripFlip: CGFloat = 1
+    /// Maps the scene's own coordinates to the screen while it is carried along a trip.
+    var carryTransform: CGAffineTransform?
     var playStart: Double { outTime + holdTime }
     var playEnd: Double { playStart + (grabbed - settled) / pace }
     var exitEnd: Double { playEnd + exitTime }
@@ -680,7 +695,7 @@ class StageView: NSView {
         if clock < playStart { return settled }
         if clock < playEnd { return settled + (clock - playStart) * pace }
         if clock < exitEnd { return grabbed }
-        return dropAt + clock - exitEnd
+        return max(grabbed, dropAt) + clock - exitEnd
     }
 
     /// How far the notch opens, like a door, while the figure comes out.

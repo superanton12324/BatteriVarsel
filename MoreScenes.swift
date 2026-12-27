@@ -82,12 +82,12 @@ extension StageView {
         let arrive = ease(0, 1.3)
         let away = pow(linear(2.0, 3.6), 2)
         let feet = NSPoint(x: mix(stand.x - 260, stand.x, arrive) + away * 190,
-                           y: mix(stand.y - 200, stand.y, arrive) + CGFloat(sin(time * 4)) * 3
+                           y: mix(stand.y - 200, stand.y, arrive) + CGFloat(sin(beat * 4)) * 3
                                + away * (bounds.maxY - stand.y + 170))
         let head = NSPoint(x: feet.x, y: feet.y + 30)
         let balloons: [(NSColor, CGFloat, CGFloat)] = [(.systemRed, -28, 66), (.systemBlue, 0, 82), (.systemOrange, 28, 62)]
         for (i, (color, dx, dy)) in balloons.enumerated() {
-            let sway = CGFloat(sin(time * 3 + Double(i))) * 4
+            let sway = CGFloat(sin(beat * 3 + Double(i))) * 4
             let centre = NSPoint(x: head.x + dx + sway, y: head.y + dy)
             outlined(from: head, to: NSPoint(x: centre.x, y: centre.y - 18), width: 1, color: NSColor(white: 0.9, alpha: 1))
             color.setFill()
@@ -146,7 +146,7 @@ extension StageView {
         fill(NSBezierPath(ovalIn: NSRect(x: gun.x - 4, y: gun.y - 18, width: 8, height: 8)), white: 0.15)
 
         if time > 0.9 && time < 1.3 {
-            let radius = 4 + CGFloat(sin(time * 50)) * 1.5
+            let radius = 4 + CGFloat(sin(beat * 50)) * 1.5
             NSColor.systemOrange.setFill()
             NSBezierPath(ovalIn: NSRect(x: gun.x + side * 22 - radius, y: gun.y + 12 - radius,
                                         width: radius * 2, height: radius * 2)).fill()
@@ -238,12 +238,12 @@ extension StageView {
         wave.fill()
         NSColor(srgbRed: 0.75, green: 0.89, blue: 1, alpha: 1).setFill()
         for (i, (dx, dy)) in ([(40, 58), (56, 40), (-30, 34), (64, 20)] as [(CGFloat, CGFloat)]).enumerated() {
-            let bob = CGFloat(sin(time * 12 + Double(i))) * 4
+            let bob = CGFloat(sin(beat * 12 + Double(i))) * 4
             NSBezierPath(ovalIn: NSRect(x: x + dx - 3, y: base + dy + bob - 3, width: 6, height: 6)).fill()
         }
 
-        var pose = Pose(feet: NSPoint(x: x - 8, y: base + 26 + CGFloat(sin(time * 7)) * 3))
-        pose.rotation = CGFloat(sin(time * 5)) * 0.14
+        var pose = Pose(feet: NSPoint(x: x - 8, y: base + 26 + CGFloat(sin(beat * 7)) * 3))
+        pose.rotation = CGFloat(sin(beat * 5)) * 0.14
         drawFigure(ctx, pose) {
             NSColor.systemOrange.setFill()
             NSBezierPath(ovalIn: NSRect(x: -34, y: -7, width: 68, height: 9)).fill()

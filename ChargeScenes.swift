@@ -66,8 +66,8 @@ final class ChargeStage: StageView {
             let plug = along(hand, plugged, ease(0.9, 1.3), arc: 18)
             // The cable comes all the way from the notch, where the figure lives.
             let cable = NSBezierPath()
-            cable.move(to: notchCenter)
-            cable.curve(to: pt(plug.x + 7, plug.y), controlPoint1: pt(notchCenter.x, notchCenter.y - 260),
+            cable.move(to: fixed(notchCenter))
+            cable.curve(to: pt(plug.x + 7, plug.y), controlPoint1: fixed(pt(notchCenter.x, notchCenter.y - 260)),
                         controlPoint2: pt(plug.x + 120, plug.y + 30))
             cable.lineWidth = 3
             gray(0.25).setStroke()
@@ -82,11 +82,11 @@ final class ChargeStage: StageView {
 
         case .dynamo:
             let wheels = [f.x - 15, f.x + 15]
-            for wx in wheels { wheel(at: pt(wx, top + 9), radius: 9, spin: CGFloat(time) * (charging ? 14 : 4)) }
+            for wx in wheels { wheel(at: pt(wx, top + 9), radius: 9, spin: CGFloat(beat) * (charging ? 14 : 4)) }
             outlined(from: pt(wheels[0], top + 9), to: pt(f.x, top + 16), width: 2.5, color: rgb(0.2, 0.55, 0.95))
             outlined(from: pt(f.x, top + 16), to: pt(wheels[1], top + 9), width: 2.5, color: rgb(0.2, 0.55, 0.95))
             var pose = Pose(feet: pt(f.x, top + 16))
-            pose.walked = CGFloat(time) * (charging ? 90 : 25)
+            pose.walked = CGFloat(beat) * (charging ? 90 : 25)
             drawFigure(ctx, pose)
             if flash { bolt(at: pt(f.x - 40, top + 30), size: 13) }
 
@@ -107,9 +107,9 @@ final class ChargeStage: StageView {
             drawFigure(ctx, pose)
 
         case .solar:
-            let sun = pt(origin.x + 36, origin.y + 196)
+            let sun = fixed(pt(origin.x + 36, origin.y + 196))
             for i in 0..<8 {
-                let a = CGFloat(i) * .pi / 4 + CGFloat(time)
+                let a = CGFloat(i) * .pi / 4 + CGFloat(beat)
                 outlined(from: pt(sun.x + 17 * cos(a), sun.y + 17 * sin(a)), to: pt(sun.x + 25 * cos(a), sun.y + 25 * sin(a)),
                          width: 3, color: .systemYellow)
             }
@@ -130,9 +130,9 @@ final class ChargeStage: StageView {
             let center = pt(f.x - 4, top + 30)
             outlined(from: pt(center.x - 18, top), to: center, width: 3, color: gray(0.6))
             outlined(from: pt(center.x + 18, top), to: center, width: 3, color: gray(0.6))
-            wheel(at: center, radius: 30, spin: -CGFloat(time) * (charging ? 6 : 2))
+            wheel(at: center, radius: 30, spin: -CGFloat(beat) * (charging ? 6 : 2))
             var pose = Pose(feet: pt(center.x, center.y - 28))
-            pose.walked = CGFloat(time) * (charging ? 130 : 40)
+            pose.walked = CGFloat(beat) * (charging ? 130 : 40)
             drawFigure(ctx, pose)
             if flash { bolt(at: pt(center.x - 44, center.y + 10), size: 12) }
 
@@ -141,7 +141,7 @@ final class ChargeStage: StageView {
             box(generator.minX, generator.minY, generator.width, generator.height, gray(0.5), radius: 4)
             bolt(at: pt(generator.midX, generator.midY), size: 7)
             let axle = pt(generator.maxX + 4, generator.midY)
-            let a = CGFloat(time) * (charging ? 10 : 2)
+            let a = CGFloat(beat) * (charging ? 10 : 2)
             let knob = pt(axle.x + 12 * cos(a), axle.y + 12 * sin(a))
             outlined(from: axle, to: knob, width: 3, color: gray(0.35))
             circle(knob, 4, .systemRed)
@@ -153,7 +153,7 @@ final class ChargeStage: StageView {
         case .windmill:
             let hub = pt(f.x + 20, top + 54)
             outlined(from: pt(f.x + 20, top + 12), to: hub, width: 2.5, color: gray(0.55))
-            let spin = CGFloat(time) * (charging ? 16 : 3)
+            let spin = CGFloat(beat) * (charging ? 16 : 3)
             let colors: [NSColor] = [.systemRed, .systemBlue, .systemYellow, .systemGreen]
             for (i, color) in colors.enumerated() {
                 let a = spin + CGFloat(i) * .pi / 2
@@ -185,10 +185,12 @@ final class ChargeStage: StageView {
         case .pump:
             let push = charging ? (1 + CGFloat(sin(time * 11))) / 2 : 0
             let barrel = NSRect(x: f.x - 42, y: top, width: 10, height: 30)
+            // On the way the hose hangs loose; it is fixed to the battery once the pump is in place.
+            let end = carryTransform == nil ? pt(nub.x + 4, nub.y) : pt(barrel.midX + 34, top - 22)
             let hose = NSBezierPath()
             hose.move(to: pt(barrel.midX, top + 2))
-            hose.curve(to: pt(nub.x + 4, nub.y), controlPoint1: pt(barrel.midX + 20, top - 30),
-                       controlPoint2: pt(nub.x + 40, nub.y - 10))
+            hose.curve(to: end, controlPoint1: pt(barrel.midX + 20, top - 30),
+                       controlPoint2: pt(end.x + 36, end.y - 10))
             hose.lineWidth = 3
             gray(0.2).setStroke()
             hose.stroke()

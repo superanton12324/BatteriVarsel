@@ -26,19 +26,19 @@ extension StageView {
 
     func drawHelicopter(_ ctx: CGContext) {
         let feet = route(from: pt(offRight, stand.y + 160), to: pt(offRight, offTop), at: pt(stand.x, stand.y + 4), arcIn: 40)
-        let heli = pt(feet.x, feet.y + 112)
+        let heli = pt(feet.x, feet.y + 70)
         outlined(from: pt(feet.x, feet.y + 30), to: pt(heli.x, heli.y - 16), width: 1.5, color: gray(0.9))
         drawFigure(ctx, Pose(feet: feet, rotation: isMoving ? wobble(3, 0.1) : 0))
         carried(ctx, by: feet)
 
         box(heli.x + 24, heli.y, 44, 7, .systemBlue, radius: 3)
-        let tail = 14 * abs(CGFloat(cos(time * 35)))
+        let tail = 14 * abs(CGFloat(cos(beat * 35)))
         box(heli.x + 64, heli.y + 3 - tail / 2, 3, tail, gray(0.3))
         outlined(from: pt(heli.x - 22, heli.y - 20), to: pt(heli.x + 22, heli.y - 20), width: 3, color: gray(0.35))
         oval(heli.x - 32, heli.y - 16, 64, 32, .systemBlue)
         oval(heli.x - 26, heli.y - 4, 22, 14, rgb(0.75, 0.9, 1))
         box(heli.x - 2, heli.y + 14, 4, 8, gray(0.3))
-        let blade = 58 * abs(CGFloat(cos(time * 30)))
+        let blade = 58 * abs(CGFloat(cos(beat * 30)))
         outlined(from: pt(heli.x - blade, heli.y + 22), to: pt(heli.x + blade, heli.y + 22), width: 3, color: gray(0.25))
     }
 
@@ -203,7 +203,7 @@ extension StageView {
                          arcIn: -30, arcOut: -60)
         feet.y += wobble(4, 4)
         let middle = pt(feet.x, feet.y + 20)
-        let flap = 0.55 + 0.45 * abs(CGFloat(sin(time * 28)))
+        let flap = 0.55 + 0.45 * abs(CGFloat(sin(beat * 28)))
         for dir in [-1, 1] as [CGFloat] {
             oval(middle.x + (dir < 0 ? -40 : 4), middle.y, 36, 26 * flap, rgb(0.7, 0.92, 1, 0.7))
             oval(middle.x + (dir < 0 ? -30 : 6), middle.y - 14 * flap, 24, 16 * flap, rgb(0.85, 0.75, 1, 0.7))
@@ -227,7 +227,7 @@ extension StageView {
         if isMoving { feet.y += wobble(9, 10) }
         let facing: CGFloat = time < 1.9 ? -1 : 1
         drawFigure(ctx, Pose(feet: feet)) {
-            let flap = abs(CGFloat(sin(time * 40)))
+            let flap = abs(CGFloat(sin(beat * 40)))
             oval(-18, 0, 20, 10 + 12 * flap, rgb(0.85, 0.95, 1, 0.75))
             oval(0, 0, 20, 10 + 12 * flap, rgb(0.85, 0.95, 1, 0.75))
             polygon([pt(-facing * 30, -12), pt(-facing * 42, -10), pt(-facing * 30, -6)], gray(0.15))
@@ -248,8 +248,8 @@ extension StageView {
     func drawAstronaut(_ ctx: CGContext) {
         let feet = route(from: pt(stand.x - 260, offTop), to: pt(offRight, offTop + 60), at: pt(stand.x, stand.y + 6))
         for i in 0..<9 {
-            let p = pt(origin.x - 120 + CGFloat(i * 53 % 470), origin.y + 240 + CGFloat(i * 37 % 160))
-            star(p, 3 + 2 * CGFloat(sin(time * 5 + Double(i))), gray(1, 0.8 * (1 - ease(2.6, 3.0))))
+            let p = fixed(pt(origin.x - 120 + CGFloat(i * 53 % 470), origin.y + 240 + CGFloat(i * 37 % 160)))
+            star(p, 3 + 2 * CGFloat(sin(beat * 5 + Double(i))), gray(1, 0.8 * (1 - ease(2.6, 3.0))))
         }
         let drift = (1 - ease(0.9, 1.3)) * CGFloat(sin(time * 2)) * 0.7
         let rotation = time < 1.9 ? drift : departure * 2.5

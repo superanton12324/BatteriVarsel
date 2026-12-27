@@ -17,7 +17,7 @@ extension StageView {
             bounce = abs(sin(t * 3 * .pi)) * 90 + 60 * t
         }
         let feet = pt(x, stand.y + 30 + bounce)
-        drawFigure(ctx, Pose(feet: feet, squash: bounce < 6 && isMoving ? 0.88 : 1)) {
+        drawFigure(ctx, Pose(feet: feet, squash: bounce < 6 && isMoving && !onTrip ? 0.88 : 1)) {
             outlined(from: pt(0, 4), to: pt(0, -30), width: 3, color: gray(0.4))
             box(-11, -10, 22, 4, gray(0.25), radius: 2)
             let spring = NSBezierPath()
@@ -115,7 +115,7 @@ extension StageView {
         let x = time < 1.9 ? mix(origin.x - 380, stop, arrival) : mix(stop, offRight + 140, departure)
         let y = stand.y
         for i in 0..<4 {
-            let t = CGFloat((time * 1.4 + Double(i) / 4).truncatingRemainder(dividingBy: 1))
+            let t = CGFloat((beat * 1.4 + Double(i) / 4).truncatingRemainder(dividingBy: 1))
             circle(pt(x + 16 - t * 40, y + 44 + t * 34), 5 + t * 9, gray(0.85, 0.7 * (1 - t)))
         }
         drawFigure(ctx, Pose(feet: pt(x - 12, y + 24)), scale: 0.65)
@@ -284,9 +284,9 @@ extension StageView {
 
     func drawSled(_ ctx: CGContext) {
         for i in 0..<14 {
-            let fall = CGFloat((time * 0.35 + Double(i) * 0.137).truncatingRemainder(dividingBy: 1))
+            let fall = CGFloat((beat * 0.35 + Double(i) * 0.137).truncatingRemainder(dividingBy: 1))
             let x = origin.x - 140 + CGFloat(i * 47 % 520) + wobble(2, 6, phase: Double(i))
-            circle(pt(x, origin.y + 330 - 330 * fall), 2.5, gray(1, 0.9 * (1 - ease(2.6, 3.0))))
+            circle(fixed(pt(x, origin.y + 330 - 330 * fall)), 2.5, gray(1, 0.9 * (1 - ease(2.6, 3.0))))
         }
         let spot = pt(stand.x, stand.y + 8)
         let feet = route(from: pt(origin.x - 300, stand.y + 170), to: pt(offRight, stand.y + 70), at: spot, arcOut: 80)
@@ -340,7 +340,7 @@ extension StageView {
     func drawBicycle(_ ctx: CGContext) {
         let spot = pt(stand.x, stand.y + 26)
         let feet = route(from: pt(origin.x - 320, spot.y), to: pt(offRight, spot.y + 60), at: spot, arcOut: 50)
-        let turn = feet.x / 12
+        let turn = (feet.x + (travelRoll ?? 0)) / 12
         drawFigure(ctx, Pose(feet: feet, rotation: 0.3 * departure)) {
             for wx in [-22, 22] as [CGFloat] {
                 ring(pt(wx, -14), 12, 12, width: 3, gray(0.15))

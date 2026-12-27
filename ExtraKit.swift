@@ -6,14 +6,30 @@ import AppKit
 extension StageView {
     var arrival: CGFloat { ease(0, 1.3) }
     var departure: CGFloat { pow(linear(1.9, 2.9), 2) }
-    var isMoving: Bool { time < 1.3 || time > 1.9 }
+    var isMoving: Bool { onTrip || time < 1.3 || time > 1.9 }
+    /// True while the figure is on its way from the notch, or away past the edge.
+    var onTrip: Bool {
+        switch travel {
+        case .none, .appear: return false
+        default: return clock < outTime || clock >= playEnd
+        }
+    }
+    /// A clock that never stands still, for rotors, wings, flames and wheels.
+    var beat: Double { clock * pace }
     var offTop: CGFloat { bounds.maxY + 120 }
     var offRight: CGFloat { bounds.maxX + 120 }
 
     func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
 
+    /// A point on the screen, in the scene's own coordinates while the scene is carried on a trip.
+    /// What is drawn there stays put, like the sun or a cable from the notch.
+    func fixed(_ p: NSPoint) -> NSPoint {
+        guard let t = carryTransform else { return p }
+        return p.applying(t.inverted())
+    }
+
     func wobble(_ speed: Double, _ size: CGFloat, phase: Double = 0) -> CGFloat {
-        CGFloat(sin(time * speed + phase)) * size
+        CGFloat(sin(beat * speed + phase)) * size
     }
 
     func along(_ a: NSPoint, _ b: NSPoint, _ t: CGFloat, arc: CGFloat = 0) -> NSPoint {
@@ -100,8 +116,8 @@ extension StageView {
     /// Sparkles that twinkle around a point.
     func sparkles(around c: NSPoint, radius: CGFloat, count: Int = 8, color: NSColor = .systemYellow) {
         for i in 0..<count {
-            let angle = CGFloat(time) * 3 + CGFloat(i) * 2 * .pi / CGFloat(count)
-            let twinkle = 0.5 + 0.5 * CGFloat(sin(time * 9 + Double(i)))
+            let angle = CGFloat(beat) * 3 + CGFloat(i) * 2 * .pi / CGFloat(count)
+            let twinkle = 0.5 + 0.5 * CGFloat(sin(beat * 9 + Double(i)))
             star(pt(c.x + cos(angle) * radius, c.y + sin(angle) * radius * 0.8), 3 + 3 * twinkle,
                  color.withAlphaComponent(0.4 + 0.6 * twinkle))
         }

@@ -71,7 +71,7 @@ extension StageView {
         let away = pow(linear(2.8, 3.6), 2)
         let hover = NSPoint(x: home.x, y: stand.y + 84)
         let ufo = NSPoint(x: mix(mix(hover.x - 500, hover.x, fly), bounds.maxX + 120, away),
-                          y: mix(mix(bounds.maxY + 90, hover.y, fly), bounds.maxY + 40, away) + CGFloat(sin(time * 5)) * 2)
+                          y: mix(mix(bounds.maxY + 90, hover.y, fly), bounds.maxY + 40, away) + CGFloat(sin(beat * 5)) * 2)
 
         let beam = ease(1.15, 1.4) * (1 - ease(2.55, 2.75))
         if beam > 0 {
@@ -219,7 +219,7 @@ extension StageView {
             drawFigure(ctx, pose) {
                 let top = cell.height * 5
                 fill(NSBezierPath(rect: NSRect(x: -18, y: top - 5, width: 36, height: 5)), white: 0.13)
-                let flutter = CGFloat(sin(time * 16)) * 2
+                let flutter = CGFloat(sin(beat * 16)) * 2
                 for (y, length) in [(top - 4, 13), (top - 9, 10)] as [(CGFloat, CGFloat)] {
                     let tail = NSBezierPath()
                     tail.move(to: NSPoint(x: side * 18, y: top - 3))
@@ -255,7 +255,7 @@ extension StageView {
         pose.feet.y = mix(mix(bounds.maxY + 10, stand.y, 1 - (1 - fall) * (1 - fall)), bounds.maxY + 120, blast)
         pose.feet.x += CGFloat(sin(time * 4)) * 22 * (1 - fall)
         pose.rotation = CGFloat(cos(time * 4)) * 0.12 * (1 - fall)
-        if time > 2.3 { pose.feet.x += CGFloat(sin(time * 70)) }
+        if time > 2.3 { pose.feet.x += CGFloat(sin(beat * 70)) }
         if pulled > 0 && pulled < 1 { pose.squash = 1 - 0.18 * sin(pulled * .pi) }
 
         let chute = 1 - ease(1.5, 1.85)
@@ -281,7 +281,7 @@ extension StageView {
         drawFigure(ctx, pose) {
             let x = side * 29
             if time > 2.3 {
-                let length = 13 + CGFloat(sin(time * 60)) * 4 + 22 * blast
+                let length = 13 + CGFloat(sin(beat * 60)) * 4 + 22 * blast
                 for (scale, color) in [(1, NSColor.systemOrange), (0.55, NSColor.systemYellow)] as [(CGFloat, NSColor)] {
                     let flame = NSBezierPath()
                     flame.move(to: NSPoint(x: x - 6 * scale, y: 5))
